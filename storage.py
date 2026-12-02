@@ -1,22 +1,21 @@
 import json
 from pathlib import Path
-from typing import Dict
 from models import User
 
 
 class UserStorage:
-    def __init__(self, filename: str = "users.json"):
+    def __init__(self, filename="users.json"):
         path = Path(filename)
         if not path.is_absolute():
             path = Path(__file__).resolve().parent / path
         self.filepath = path
 
-    def load_users(self) -> Dict[str, User]:
+    def load_users(self):
         if not self.filepath.exists():
             return {}
 
         try:
-            with self.filepath.open("r", encoding="utf-8") as file:
+            with open(self.filepath, "r", encoding="utf-8") as file:
                 raw_data = json.load(file)
         except (OSError, json.JSONDecodeError) as exc:
             print(f"Ошибка чтения {self.filepath.name}: {exc}. Запущен пустой список пользователей.")
@@ -25,16 +24,32 @@ class UserStorage:
         if not isinstance(raw_data, dict):
             return {}
 
-        users: Dict[str, User] = {}
+        users = {}
         for username, user_data in raw_data.items():
+            if username == "schedule":
+                continue
             if isinstance(user_data, dict):
                 users[username] = User.from_dict(username, user_data)
         return users
 
-    def save_users(self, users: Dict[str, User]) -> bool:
-        data_to_save = {username: user.to_dict() for username, user in users.items()}
+    def save_users(self, users):
+        schedule = {}
+        for username, user in users.items():
+            for booking in user.bookings:
+                day = booking.get("day")
+                if day and day not in schedule:
+                    schedule[day] = {
+                        "user": username,
+                        "trainer": booking.get("trainer", ""),
+                        "specialty": booking.get("specialty", ""),
+                    }
+
+        data_to_save = {"schedule": schedule}
+        for username, user in users.items():
+            data_to_save[username] = user.to_dict()
+
         try:
-            with self.filepath.open("w", encoding="utf-8") as file:
+            with open(self.filepath, "w", encoding="utf-8") as file:
                 json.dump(data_to_save, file, ensure_ascii=False, indent=2)
             return True
         except OSError as exc:
