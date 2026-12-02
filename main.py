@@ -1,11 +1,13 @@
 import warnings
-from typing import Dict, Optional
 
 warnings.filterwarnings("ignore", category=FutureWarning)
 
-from ai_coach import AICoach
-from models import COURSES, DAYS_OF_WEEK, TRAINERS, User
-from storage import UserStorage
+from ai_coach import *
+from models import *
+from storage import *
+
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "admin123"
 
 BANNER = r"""
               ____  ____  _____ ____ _____ ____  _____      
@@ -17,12 +19,14 @@ BANNER = r"""
 """
 
 
-def print_banner() -> None:
+def print_banner():
     print(BANNER)
 
 
-def validate_username(username: str, users: Dict[str, User]) -> Optional[str]:
+def validate_username(username, users):
     cleaned = username.strip()
+    if cleaned.lower() == ADMIN_USERNAME:
+        return "Этот логин зарезервирован системой."
     if len(cleaned) < 3:
         return "Логин должен содержать минимум 3 символа."
     if " " in cleaned:
@@ -32,7 +36,7 @@ def validate_username(username: str, users: Dict[str, User]) -> Optional[str]:
     return None
 
 
-def register_user(users: Dict[str, User], storage: UserStorage) -> Optional[User]:
+def register_user(users, storage):
     print("\n--- Регистрация нового клиента ---")
     username = input("Придумайте логин (без пробелов, от 3 символов): ").strip()
     error = validate_username(username, users)
@@ -52,7 +56,7 @@ def register_user(users: Dict[str, User], storage: UserStorage) -> Optional[User
     return new_user
 
 
-def login_or_register(users: Dict[str, User], storage: UserStorage) -> Optional[User]:
+def login_or_register(users, storage):
     print_banner()
     while True:
         print("\n===== ФИТНЕС-КЛУБ: ВХОД В ЛИЧНЫЙ КАБИНЕТ =====")
@@ -65,11 +69,18 @@ def login_or_register(users: Dict[str, User], storage: UserStorage) -> Optional[
             username = input("Логин: ").strip()
             password = input("Пароль: ").strip()
 
+            if username == ADMIN_USERNAME:
+                if password == ADMIN_PASSWORD:
+                    print("\nВход выполнен: кабинет администратора.")
+                    return "ADMIN"
+                print("Неверный пароль администратора.")
+                continue
+
             user = users.get(username)
             if user is None:
                 print("Пользователь с таким логином не найден.")
                 answer = input("Хотите зарегистрировать новый аккаунт? (д/н): ").strip().lower()
-                if answer in ("д", "да", "y", "yes"):
+                if answer in ("д", "да"):
                     created = register_user(users, storage)
                     if created:
                         return created
@@ -91,10 +102,153 @@ def login_or_register(users: Dict[str, User], storage: UserStorage) -> Optional[
             print("Введите число от 1 до 3.")
 
 
-def book_trainer(user: User, users: Dict[str, User], storage: UserStorage) -> None:
-    print("\n--- Запись к тренеру на неделю ---")
+def print_user_details(username, user):
+    print(f"\n--- Профиль клиента: {username} ---")
+    print(f"Записей на неделю: {len(user.bookings)}")
+    if user.bookings:
+        for idx, item in enumerate(user.bookings, start=1):
+            print(
+                f"  {idx}. {item.get('day')} — {item.get('trainer')} ({item.get('specialty')})"
+            )
+    else:
+        print("  Нет записей.")
+
+    print(f"Пройдено курсов: {len(user.completed_courses)}")
+    if user.completed_courses:
+        titles = [
+            COURSES[cid]["title"] if cid in COURSES else f"Курс #{cid}"
+            for cid in user.completed_courses
+        ]
+        print("  Курсы:", ", ".join(titles))
+    else:
+        print("  Нет пройденных курсов.")
+
+    print(f"Запросов к ИИ: {len(user.ai_history)}")
+    if user.ai_history:
+        for idx, entry in enumerate(user.ai_history, start=1):
+            print(f"  {idx}. {entry}")
+    else:
+        print("  История пуста.")
+
+
+def show_all_users_admin(users):
+    print("\n--- Список всех зарегистрированных клиентов ---")
+    if not users:
+        print("Пользователей пока нет.")
+        return
+
+    for idx, (username, user) in enumerate(users.items(), start=1):
+        days = [b.get("day", "") for b in user.bookings if b.get("day")]
+        days_text = ", ".join(days) if days else "нет"
+        print(
+            f"{idx}. {username} | записей: {len(user.bookings)} ({days_text}) | "
+            f"курсов: {len(user.completed_courses)} | запросов к ИИ: {len(user.ai_history)}"
+        )
+
+
+def inspect_user_admin(users):
+    if not users:
+        print("\nПользователей пока нет.")
+        return
+
+    usernames = list(users.keys())
+    show_all_users_admin(users)
+    choice = input("\nВведите логин или номер клиента для подробного просмотра: ").strip()
+    if not choice:
+        return
+
+    target_name = None
+    if choice.isdigit():
+        num = int(choice)
+        if 1 <= num <= len(usernames):
+            target_name = usernames[num - 1]
+    elif choice in users:
+        target_name = choice
+
+    if target_name is None:
+        print("Клиент не найден.")
+        return
+
+    print_user_details(target_name, users[target_name])
+
+
+def delete_user_admin(users, storage):
+    if not users:
+        print("\nУдалять некого — список клиентов пуст.")
+        return
+
+    usernames = list(users.keys())
+    show_all_users_admin(users)
+    choice = input("\nВведите логин или номер клиента для удаления (Enter — отмена): ").strip()
+    if not choice:
+        return
+
+    target_name = None
+    if choice.isdigit():
+        num = int(choice)
+        if 1 <= num <= len(usernames):
+            target_name = usernames[num - 1]
+    elif choice in users:
+        target_name = choice
+
+    if target_name is None:
+        print("Клиент с таким логином/номером не найден.")
+        return
+
+    confirm = input(f"Точно удалить аккаунт «{target_name}» и все его данные? (д/н): ").strip().lower()
+    if confirm not in ("д", "да", "y", "yes"):
+        print("Удаление отменено.")
+        return
+
+    del users[target_name]
+    storage.save_users(users)
+    print(f"Аккаунт «{target_name}» удалён, расписание и users.json обновлены.")
+
+
+def admin_cabinet(users, storage):
+    while True:
+        print("\n===== КАБИНЕТ АДМИНИСТРАТОРА (SPECTRE CLUB) =====")
+        print("1. Посмотреть список всех пользователей")
+        print("2. Подробно посмотреть данные пользователя")
+        print("3. Удалить пользователя")
+        print("4. Выйти из кабинета администратора")
+
+        choice = input("Выберите действие (1-4): ").strip()
+
+        if choice == "1":
+            show_all_users_admin(users)
+        elif choice == "2":
+            inspect_user_admin(users)
+        elif choice == "3":
+            delete_user_admin(users, storage)
+        elif choice == "4":
+            print("Выход из кабинета администратора.")
+            break
+        else:
+            print("Введите число от 1 до 4.")
+
+
+def find_day_booking(day, users):
+    for owner_name, owner_user in users.items():
+        for item in owner_user.bookings:
+            if item.get("day") == day:
+                return {
+                    "user": owner_name,
+                    "trainer": item.get("trainer", ""),
+                    "specialty": item.get("specialty", ""),
+                }
+    return None
+
+
+def book_trainer(user, users, storage):
+    print("\n--- Запись к тренеру на неделю (общая база расписания) ---")
     for idx, day in enumerate(DAYS_OF_WEEK, start=1):
-        print(f"{idx}. {day}")
+        busy = find_day_booking(day, users)
+        if busy:
+            status = f"[ЗАНЯТО: {busy['user']} -> {busy['trainer']}]"
+        else:
+            status = "[Свободно]"
+        print(f"{idx}. {day} {status}")
 
     try:
         day_num = int(input("Выберите день недели (1-7): ").strip())
@@ -107,13 +261,13 @@ def book_trainer(user: User, users: Dict[str, User], storage: UserStorage) -> No
         return
 
     selected_day = DAYS_OF_WEEK[day_num - 1]
-
-    for item in user.bookings:
-        if item.get("day") == selected_day:
-            print(
-                f"На {selected_day} у вас уже есть запись к тренеру {item.get('trainer')}."
-            )
-            return
+    existing = find_day_booking(selected_day, users)
+    if existing is not None:
+        print(
+            f"На {selected_day} уже есть запись (клиент: {existing['user']}, "
+            f"тренер: {existing['trainer']}). Выберите другой день."
+        )
+        return
 
     print("\nДоступные тренеры:")
     for key, info in TRAINERS.items():
@@ -139,7 +293,7 @@ def book_trainer(user: User, users: Dict[str, User], storage: UserStorage) -> No
     )
 
 
-def show_and_cancel_bookings(user: User, users: Dict[str, User], storage: UserStorage) -> None:
+def show_and_cancel_bookings(user, users, storage):
     print(f"\n--- Расписание на неделю ({user.username}) ---")
     if not user.bookings:
         print("У вас пока нет записей на неделю.")
@@ -166,10 +320,10 @@ def show_and_cancel_bookings(user: User, users: Dict[str, User], storage: UserSt
 
     removed = user.bookings.pop(num - 1)
     storage.save_users(users)
-    print(f"Запись на {removed.get('day')} к тренеру {removed.get('trainer')} отменена.")
+    print(f"Запись на {removed.get('day')} к тренеру {removed.get('trainer')} отменена. День снова свободен.")
 
 
-def browse_courses(user: User, users: Dict[str, User], storage: UserStorage) -> None:
+def browse_courses(user, users, storage):
     while True:
         print("\n--- Онлайн-курсы и материалы ---")
         for key, course in COURSES.items():
@@ -197,7 +351,7 @@ def browse_courses(user: User, users: Dict[str, User], storage: UserStorage) -> 
                 print("Курс отмечен как пройденный.")
 
 
-def ask_ai_coach(user: User, users: Dict[str, User], storage: UserStorage, coach: AICoach) -> None:
+def ask_ai_coach(user, users, storage, coach):
     print("\n--- Консультация с ИИ-тренером ---")
     question = input("Задайте вопрос (например, сколько отжиманий делать при весе 50 кг): ").strip()
     if not question:
@@ -211,7 +365,7 @@ def ask_ai_coach(user: User, users: Dict[str, User], storage: UserStorage, coach
     storage.save_users(users)
 
 
-def show_ai_history(user: User) -> None:
+def show_ai_history(user):
     print("\n--- История ваших запросов к ИИ ---")
     if not user.ai_history:
         print("История запросов пока пуста.")
@@ -220,7 +374,7 @@ def show_ai_history(user: User) -> None:
         print(f"{idx}. {entry}")
 
 
-def user_cabinet(user: User, users: Dict[str, User], storage: UserStorage, coach: AICoach) -> None:
+def user_cabinet(user, users, storage, coach):
     while True:
         print(f"\n===== ЛИЧНЫЙ КАБИНЕТ: {user.username} =====")
         print("1. Записаться к тренеру на день недели")
@@ -249,17 +403,20 @@ def user_cabinet(user: User, users: Dict[str, User], storage: UserStorage, coach
             print("Введите число от 1 до 6.")
 
 
-def main() -> None:
+def main():
     storage = UserStorage("users.json")
-    coach = AICoach()
+    coach = AICoach(model_name="gemini-3.5-flash")
 
     while True:
         users = storage.load_users()
-        current_user = login_or_register(users, storage)
-        if current_user is None:
+        session = login_or_register(users, storage)
+        if session is None:
             print("До встречи на тренировках!")
             break
-        user_cabinet(current_user, users, storage, coach)
+        if session == "ADMIN":
+            admin_cabinet(users, storage)
+        else:
+            user_cabinet(session, users, storage, coach)
 
 
 if __name__ == "__main__":
