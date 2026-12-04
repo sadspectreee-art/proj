@@ -15,7 +15,7 @@ if load_dotenv is not None:
 
 
 class AICoach:
-    def __init__(self, model_name: str = "gemini-3.5-flash"):
+    def __init__(self, model_name="gemini-3.5-flash"):
         self.model_name = model_name
         self.api_key = (os.getenv("GEMINI_API_KEY") or "").strip()
         self.client = None
@@ -27,7 +27,7 @@ class AICoach:
                 print(f"Не удалось инициализировать клиента Gemini: {exc}")
                 self.client = None
 
-    def ask(self, question: str) -> str:
+    def ask(self, question):
         clean_question = question.strip()
         if not clean_question:
             return "Вопрос не должен быть пустым."
@@ -55,7 +55,7 @@ class AICoach:
                 f"Запасной совет: {self._fallback_answer(clean_question)}"
             )
 
-    def _fallback_answer(self, question: str) -> str:
+    def _fallback_answer(self, question):
         lowered = question.lower()
         if "отжимани" in lowered and ("50" in lowered or "вес" in lowered):
             return (
