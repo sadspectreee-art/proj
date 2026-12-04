@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from models import User
+from models import TRAINERS, User
 
 
 class UserStorage:
@@ -10,29 +10,34 @@ class UserStorage:
             path = Path(__file__).resolve().parent / path
         self.filepath = path
 
-    def load_users(self):
+    def load_data(self):
+        trainers = {k: dict(v) for k, v in TRAINERS.items()}
         if not self.filepath.exists():
-            return {}
+            return {}, trainers
 
         try:
             with open(self.filepath, "r", encoding="utf-8") as file:
                 raw_data = json.load(file)
         except (OSError, json.JSONDecodeError) as exc:
             print(f"Ошибка чтения {self.filepath.name}: {exc}. Запущен пустой список пользователей.")
-            return {}
+            return {}, trainers
 
         if not isinstance(raw_data, dict):
-            return {}
+            return {}, trainers
+
+        saved_trainers = raw_data.get("trainers")
+        if isinstance(saved_trainers, dict) and saved_trainers:
+            trainers = saved_trainers
 
         users = {}
         for username, user_data in raw_data.items():
-            if username == "schedule":
+            if username in ("schedule", "trainers"):
                 continue
             if isinstance(user_data, dict):
                 users[username] = User.from_dict(username, user_data)
-        return users
+        return users, trainers
 
-    def save_users(self, users):
+    def save_data(self, users, trainers):
         schedule = {}
         for username, user in users.items():
             for booking in user.bookings:
@@ -44,7 +49,10 @@ class UserStorage:
                         "specialty": booking.get("specialty", ""),
                     }
 
-        data_to_save = {"schedule": schedule}
+        data_to_save = {
+            "schedule": schedule,
+            "trainers": trainers,
+        }
         for username, user in users.items():
             data_to_save[username] = user.to_dict()
 
